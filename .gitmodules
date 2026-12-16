@@ -2,3 +2,6 @@
 	path = buildx
 	url = https://github.com/docker/buildx.git
 	branch = v0.37
+[submodule "mcr-ci-lib"]
+	path = mcr-ci-lib
+	url = https://github.com/Mirantis/mcr-ci-lib.git
