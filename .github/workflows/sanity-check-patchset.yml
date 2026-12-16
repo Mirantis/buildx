@@ -1,0 +1,43 @@
+name: Sanity-Check Patchset
+
+on:
+  pull_request:
+    branches:
+      - "mcr29.x-patch"
+  push:
+    branches:
+      - "mcr29.x-patch"
+
+jobs:
+  sanity-check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Install Stacked Git (stgit)
+        run: |
+          url="$(gh release view --repo stacked-git/stgit --json assets -q '.assets[] | select(.name | test("_'"$(dpkg --print-architecture)"'.deb")).url')"
+          printf "Downloading Stacked Git from %s\n" "$url"
+          curl -fsSL "$url" -o stgit.deb
+          echo "::group::Installing Stacked Git"
+          sudo apt-get install --quiet ./stgit.deb
+          echo "::endgroup::"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+      - name: Run hack/import
+        run: |
+          git config --global user.name "GitHub Actions"
+          git config --global user.email "nobody@example.com"
+          hack/import
+
+      - run: "go vet ./..."
+        working-directory: "./buildx"

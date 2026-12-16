@@ -1,0 +1,4 @@
+[submodule "buildx"]
+	path = buildx
+	url = https://github.com/docker/buildx.git
+	branch = v0.37

@@ -1,0 +1,58 @@
+#!/bin/bash
+# shellcheck source-path=SCRIPTDIR/..
+
+. hack-config.sh
+: "${submodule_path:?}"
+
+branch=v0.37-m
+force=
+
+OPTS_SPEC="\
+hack/import [<options>]
+
+hack/import initializes the $submodule_path submodule and imports the patchset into
+StGit, clobbering the current state of the submodule and its StGit patch
+series.
+--
+h,help*!        show the help
+f,force!        acknowledge the risk of data loss
+b,branch!=name  branch to create/clobber in local submodule (default: ${branch})"
+eval "$(echo "$OPTS_SPEC" | git rev-parse --parseopt -- "$@" || echo exit $?)"
+
+while :; do
+    case "$1" in
+    -f) force=1; shift ;;
+    -b) shift; branch="$1"; shift ;;
+    --) shift; break ;;
+    *) echo "internal error: no handler for argument $1"; exit 1 ;;
+    esac
+done
+
+if [[ -n "$1" ]]; then
+    echo "fatal: this command takes no positional arguments"
+    exit 1
+fi
+
+# Given the destructive nature of this operation,
+# require the user to pass a force flag to proceed
+# if there would be any chance of clobbering local work.
+# For now, we require a force operation if the submodule has been initialized,
+# irrespective of the state of the submodule or its StGit patch series.
+# This may be overly cautious.
+if [[ -z "$force" ]]; then
+	subm_status="$(git submodule status -- "$submodule_path")"
+	if [[ "${subm_status::1}" != "-" ]]; then
+		echo "fatal: $submodule_path submodule is initialized and -f not given: refusing to clobber"
+		exit 1
+	fi
+fi
+
+git submodule update --init --checkout -- "$submodule_path"
+git -C "$submodule_path" checkout --quiet -B "$branch"
+stg -C "$submodule_path" branch --cleanup --force
+stg -C "$submodule_path" import --stripname --series ../patches/series
+if [[ -d patches.unapplied ]]; then
+	top="$(stg -C "$submodule_path" top)"
+	stg -C "$submodule_path" import --stripname --series ../patches.unapplied/series
+	stg -C "$submodule_path" goto "$top"
+fi

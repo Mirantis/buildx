@@ -1,0 +1,9 @@
+#!/bin/bash
+# shellcheck source-path=SCRIPTDIR/..
+
+. hack-config.sh
+: "${submodule_path:?}"
+
+top="$(stg -C "$submodule_path" top)" && stg -C "$submodule_path" pop --all
+git add "$submodule_path"
+[[ -n "$top" ]] && stg -C "$submodule_path" goto "$top"
