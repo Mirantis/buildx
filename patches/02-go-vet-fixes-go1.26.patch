@@ -1,0 +1,58 @@
+Fix go vet failures from the go1.26 bump
+
+From: Cory Snider <csnider@mirantis.com>
+
+Drop a //nolint:gosec directive that no longer suppresses anything, and
+use errors.Wrap instead of errors.Wrapf where the argument is a message
+rather than a format string. Both are vet failures that blocked the
+tests from running once the toolchain moved to go1.26.2.
+
+Carried from:
+  b737c3123  Bump to go1.26.2  (Cory Snider, 2026-04-29)
+
+That commit also moved the toolchain pin in the Dockerfiles, rewrote
+.golangci.yml for golangci-lint v2 and touched the GitHub workflows.
+Those parts live in the build-images and ci patches at the end of this
+series, because they are not inputs to the binary ee-packaging builds.
+Only the two source fixes are here.
+
+Signed-off-by: Cory Snider <csnider@mirantis.com>
+---
+ build/build.go          |    1 -
+ driver/docker/driver.go |    4 ++--
+ 2 files changed, 2 insertions(+), 3 deletions(-)
+
+diff --git a/build/build.go b/build/build.go
+index 20c54ea84..4e2e779f8 100644
+--- a/build/build.go
++++ b/build/build.go
+@@ -65,7 +65,6 @@ var (
+ )
+ 
+ const (
+-	//nolint:gosec // G101: false-positive
+ 	printFallbackImage = "docker/dockerfile:1.5.2-labs@sha256:f2e91734a84c0922ff47aa4098ab775f1dfa932430d2888dd5cad5251fafdac4"
+ )
+ 
+diff --git a/driver/docker/driver.go b/driver/docker/driver.go
+index 0138b11b8..c78b4c906 100644
+--- a/driver/docker/driver.go
++++ b/driver/docker/driver.go
+@@ -30,7 +30,7 @@ func (d *Driver) Bootstrap(ctx context.Context, l progress.Logger) error {
+ func (d *Driver) Info(ctx context.Context) (*driver.Info, error) {
+ 	_, err := d.DockerAPI.ServerVersion(ctx)
+ 	if err != nil {
+-		return nil, errors.Wrapf(driver.ErrNotConnecting, err.Error())
++		return nil, errors.Wrap(driver.ErrNotConnecting, err.Error())
+ 	}
+ 	return &driver.Info{
+ 		Status: driver.Running,
+@@ -40,7 +40,7 @@ func (d *Driver) Info(ctx context.Context) (*driver.Info, error) {
+ func (d *Driver) Version(ctx context.Context) (string, error) {
+ 	v, err := d.DockerAPI.ServerVersion(ctx)
+ 	if err != nil {
+-		return "", errors.Wrapf(driver.ErrNotConnecting, err.Error())
++		return "", errors.Wrap(driver.ErrNotConnecting, err.Error())
+ 	}
+ 	if bkversion, _ := resolveBuildKitVersion(v.Version); bkversion != "" {
+ 		return bkversion, nil

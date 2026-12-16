@@ -1,0 +1,18 @@
+#!/bin/bash
+# shellcheck source-path=SCRIPTDIR/..
+
+. hack-config.sh
+: "${submodule_path:?}"
+
+for dir in patches patches.unapplied
+do
+	[[ -d "${dir}" ]] && mv "${dir}" "${dir}.bak.$(date "+%Y%m%d%H%M%S")"
+done
+
+stg -C "${submodule_path}" export --numbered --patch --dir=../patches
+
+IFS=$'\n' unapplied=($(stg -C "${submodule_path}" series --unapplied --no-prefix))
+if (( ${#unapplied[@]} != 0 ))
+then
+	stg -C "${submodule_path}" export --numbered --patch --dir=../patches.unapplied "${unapplied[@]}"
+fi

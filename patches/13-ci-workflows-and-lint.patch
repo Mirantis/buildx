@@ -1,0 +1,522 @@
+ci: GitHub workflows and golangci-lint config
+
+From: Sopho Merkviladze <smerkviladze@mirantis.com>
+
+The cumulative state of .github/ and .golangci.yml at v0.12.2-m.4,
+relative to upstream v0.12.1: a test-unit job matrix for
+windows/macos/ubuntu, actions/{upload,download}-artifact at v4,
+docker/bake-action at v5, a pinned docs-upstream reusable workflow, the
+go1.26.2 and go1.26.4 toolchain pins in the workflows, and the rewrite
+of .golangci.yml for golangci-lint v2.
+
+Carried from:
+  acff4cc6a  ci: test-unit job matrix for win/macos/ubuntu  (CrazyMax, 2024-01-25)
+  ce0a86476  bump actions/upload-artifact and actions/download-artifact to 4  (CrazyMax, 2024-01-26)
+  3f7c159bf  ci(docs-upstream): pin reusable workflow  (CrazyMax, 2024-01-26)
+  3a66332ca  build(deps): bump docker/bake-action from 4 to 5  (dependabot[bot], 2024-06-17)
+  b737c3123  Bump to go1.26.2  (Cory Snider, 2026-04-29)  -- .github/ and .golangci.yml only
+  1854dbfc5  Bump to go1.26.4  (Sopho Merkviladze, 2026-07-01)  -- .github/ only
+
+Kept as one patch, last in the series and separate from everything else,
+because none of it is an input to the binary MCR 25.0 ships:
+ee-packaging/plugins/buildx.installer builds the plugin with a plain
+"go build ./cmd/buildx" in a checked-out source tree, and the Windows
+installer does the same. Dropping this patch would change no shipped
+artifact, only the branch's fidelity to the tag. That is a decision for
+the branch's owner, not for this series; it is isolated here so it can
+be dropped with a single stg command.
+---
+ .github/workflows/build.yml         |  121 ++++++++++++++++++++++++-----
+ .github/workflows/codeql.yml        |    2 
+ .github/workflows/docs-release.yml  |    2 
+ .github/workflows/docs-upstream.yml |    6 +
+ .github/workflows/e2e.yml           |    6 +
+ .golangci.yml                       |  146 +++++++++++++++++++++--------------
+ 6 files changed, 195 insertions(+), 88 deletions(-)
+
+diff --git a/.github/workflows/build.yml b/.github/workflows/build.yml
+index f5b2f176c..cb357649f 100644
+--- a/.github/workflows/build.yml
++++ b/.github/workflows/build.yml
+@@ -24,9 +24,13 @@ env:
+   REPO_SLUG: "docker/buildx-bin"
+   DESTDIR: "./bin"
+   TEST_CACHE_SCOPE: "test"
++  TESTFLAGS: "-v --parallel=6 --timeout=30m"
++  GOTESTSUM_FORMAT: "standard-verbose"
++  GO_VERSION: "1.26.4"
++  GOTESTSUM_VERSION: "v1.13.0"  # same as one in Dockerfile
+ 
+ jobs:
+-  prepare-test:
++  prepare-test-integration:
+     runs-on: ubuntu-22.04
+     steps:
+       -
+@@ -44,21 +48,19 @@ jobs:
+           buildkitd-flags: --debug
+       -
+         name: Build
+-        uses: docker/bake-action@v4
++        uses: docker/bake-action@v5
+         with:
+           targets: integration-test-base
+           set: |
+             *.cache-from=type=gha,scope=${{ env.TEST_CACHE_SCOPE }}
+             *.cache-to=type=gha,scope=${{ env.TEST_CACHE_SCOPE }}
+ 
+-  test:
++  test-integration:
+     runs-on: ubuntu-22.04
+     needs:
+-      - prepare-test
++      - prepare-test-integration
+     env:
+-      TESTFLAGS: "-v --parallel=6 --timeout=30m"
+       TESTFLAGS_DOCKER: "-v --parallel=1 --timeout=30m"
+-      GOTESTSUM_FORMAT: "standard-verbose"
+       TEST_IMAGE_BUILD: "0"
+       TEST_IMAGE_ID: "buildx-tests"
+     strategy:
+@@ -71,10 +73,11 @@ jobs:
+           - remote
+         pkg:
+           - ./tests
+-        include:
+-          - pkg: ./...
+-            skip-integration-tests: 1
+     steps:
++      -
++        name: Prepare
++        run: |
++          echo "TESTREPORTS_NAME=${{ github.job }}-$(echo "${{ matrix.pkg }}-${{ matrix.worker }}" | tr -dc '[:alnum:]-\n\r' | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
+       -
+         name: Checkout
+         uses: actions/checkout@v4
+@@ -92,7 +95,7 @@ jobs:
+           buildkitd-flags: --debug
+       -
+         name: Build test image
+-        uses: docker/bake-action@v4
++        uses: docker/bake-action@v5
+         with:
+           targets: integration-test
+           set: |
+@@ -101,19 +104,19 @@ jobs:
+       -
+         name: Test
+         run: |
+-          export TEST_REPORT_SUFFIX=-${{ github.job }}-$(echo "${{ matrix.pkg }}-${{ matrix.skip-integration-tests }}-${{ matrix.worker }}" | tr -dc '[:alnum:]-\n\r' | tr '[:upper:]' '[:lower:]')
+           ./hack/test
+         env:
++          TEST_REPORT_SUFFIX: "-${{ env.TESTREPORTS_NAME }}"
+           TEST_DOCKERD: "${{ startsWith(matrix.worker, 'docker') && '1' || '0' }}"
+           TESTFLAGS: "${{ (matrix.worker == 'docker' || matrix.worker == 'docker\\+containerd') && env.TESTFLAGS_DOCKER || env.TESTFLAGS }} --run=//worker=${{ matrix.worker }}$"
+           TESTPKGS: "${{ matrix.pkg }}"
+-          SKIP_INTEGRATION_TESTS: "${{ matrix.skip-integration-tests }}"
+       -
+         name: Send to Codecov
+         if: always()
+         uses: codecov/codecov-action@v3
+         with:
+           directory: ./bin/testreports
++          flags: integration
+       -
+         name: Generate annotations
+         if: always()
+@@ -123,11 +126,82 @@ jobs:
+       -
+         name: Upload test reports
+         if: always()
+-        uses: actions/upload-artifact@v3
++        uses: actions/upload-artifact@v4
+         with:
+-          name: test-reports
++          name: test-reports-${{ env.TESTREPORTS_NAME }}
+           path: ./bin/testreports
+ 
++  test-unit:
++    runs-on: ${{ matrix.os }}
++    strategy:
++      fail-fast: false
++      matrix:
++        os:
++          - ubuntu-22.04
++          - macos-12
++          - windows-2022
++    env:
++      SKIP_INTEGRATION_TESTS: 1
++    steps:
++      -
++        name: Checkout
++        uses: actions/checkout@v4
++      -
++        name: Set up Go
++        uses: actions/setup-go@v4
++        with:
++          go-version: "${{ env.GO_VERSION }}"
++      -
++        name: Prepare
++        run: |
++          testreportsName=${{ github.job }}--${{ matrix.os }}
++          testreportsBaseDir=./bin/testreports
++          testreportsDir=$testreportsBaseDir/$testreportsName
++          echo "TESTREPORTS_NAME=$testreportsName" >> $GITHUB_ENV
++          echo "TESTREPORTS_BASEDIR=$testreportsBaseDir" >> $GITHUB_ENV
++          echo "TESTREPORTS_DIR=$testreportsDir" >> $GITHUB_ENV
++          mkdir -p $testreportsDir
++        shell: bash
++      -
++        name: Install gotestsum
++        run: |
++          go install gotest.tools/gotestsum@${{ env.GOTESTSUM_VERSION }}
++      -
++        name: Test
++        env:
++          TMPDIR: ${{ runner.temp }}
++        run: |
++          gotestsum \
++            --jsonfile="${{ env.TESTREPORTS_DIR }}/go-test-report.json" \
++            --junitfile="${{ env.TESTREPORTS_DIR }}/junit-report.xml" \
++            --packages="./..." \
++            -- \
++              "-mod=vendor" \
++              "-coverprofile" "${{ env.TESTREPORTS_DIR }}/coverage.txt" \
++              "-covermode" "atomic" ${{ env.TESTFLAGS }}
++        shell: bash
++      -
++        name: Send to Codecov
++        if: always()
++        uses: codecov/codecov-action@v3
++        with:
++          directory: ${{ env.TESTREPORTS_DIR }}
++          env_vars: RUNNER_OS
++          flags: unit
++      -
++        name: Generate annotations
++        if: always()
++        uses: crazy-max/.github/.github/actions/gotest-annotations@1a64ea6d01db9a48aa61954cb20e265782c167d9
++        with:
++          directory: ${{ env.TESTREPORTS_DIR }}
++      -
++        name: Upload test reports
++        if: always()
++        uses: actions/upload-artifact@v4
++        with:
++          name: test-reports-${{ env.TESTREPORTS_NAME }}
++          path: ${{ env.TESTREPORTS_BASEDIR }}
++
+   prepare-binaries:
+     runs-on: ubuntu-22.04
+     outputs:
+@@ -183,16 +257,17 @@ jobs:
+           CACHE_TO: type=gha,scope=binaries-${{ env.PLATFORM_PAIR }},mode=max
+       -
+         name: Upload artifacts
+-        uses: actions/upload-artifact@v3
++        uses: actions/upload-artifact@v4
+         with:
+-          name: buildx
++          name: buildx-${{ env.PLATFORM_PAIR }}
+           path: ${{ env.DESTDIR }}/*
+           if-no-files-found: error
+ 
+   bin-image:
+     runs-on: ubuntu-22.04
+     needs:
+-      - test
++      - test-integration
++      - test-unit
+     if: ${{ github.event_name != 'pull_request' && github.repository == 'docker/buildx' }}
+     steps:
+       -
+@@ -229,7 +304,7 @@ jobs:
+           password: ${{ secrets.DOCKERHUB_TOKEN }}
+       -
+         name: Build and push image
+-        uses: docker/bake-action@v4
++        uses: docker/bake-action@v5
+         with:
+           files: |
+             ./docker-bake.hcl
+@@ -244,7 +319,8 @@ jobs:
+   release:
+     runs-on: ubuntu-22.04
+     needs:
+-      - test
++      - test-integration
++      - test-unit
+       - binaries
+     steps:
+       -
+@@ -252,10 +328,11 @@ jobs:
+         uses: actions/checkout@v4
+       -
+         name: Download binaries
+-        uses: actions/download-artifact@v3
++        uses: actions/download-artifact@v4
+         with:
+-          name: buildx
+           path: ${{ env.DESTDIR }}
++          pattern: buildx-*
++          merge-multiple: true
+       -
+         name: Create checksums
+         run: ./hack/hash-files
+@@ -297,6 +374,6 @@ jobs:
+       -
+         # Just run a bake target to check eveything runs fine
+         name: Build
+-        uses: docker/bake-action@v4
++        uses: docker/bake-action@v5
+         with:
+           targets: binaries
+diff --git a/.github/workflows/codeql.yml b/.github/workflows/codeql.yml
+index 245693dca..85b2bf50e 100644
+--- a/.github/workflows/codeql.yml
++++ b/.github/workflows/codeql.yml
+@@ -13,7 +13,7 @@ permissions:
+   security-events: write
+ 
+ env:
+-  GO_VERSION: 1.21.3
++  GO_VERSION: 1.26.4
+ 
+ jobs:
+   codeql:
+diff --git a/.github/workflows/docs-release.yml b/.github/workflows/docs-release.yml
+index 12e59cec7..3adc36033 100644
+--- a/.github/workflows/docs-release.yml
++++ b/.github/workflows/docs-release.yml
+@@ -26,7 +26,7 @@ jobs:
+         uses: docker/setup-buildx-action@v3
+       -
+         name: Build docs
+-        uses: docker/bake-action@v4
++        uses: docker/bake-action@v5
+         with:
+           source: ${{ github.server_url }}/${{ github.repository }}.git#${{ github.event.release.name }}
+           targets: update-docs
+diff --git a/.github/workflows/docs-upstream.yml b/.github/workflows/docs-upstream.yml
+index 9b007f6a4..e6d30884e 100644
+--- a/.github/workflows/docs-upstream.yml
++++ b/.github/workflows/docs-upstream.yml
+@@ -34,7 +34,7 @@ jobs:
+           version: latest
+       -
+         name: Build reference YAML docs
+-        uses: docker/bake-action@v4
++        uses: docker/bake-action@v5
+         with:
+           targets: update-docs
+           set: |
+@@ -45,14 +45,14 @@ jobs:
+           DOCS_FORMATS: yaml
+       -
+         name: Upload reference YAML docs
+-        uses: actions/upload-artifact@v3
++        uses: actions/upload-artifact@v4
+         with:
+           name: docs-yaml
+           path: /tmp/buildx-docs/out/reference
+           retention-days: 1
+ 
+   validate:
+-    uses: docker/docs/.github/workflows/validate-upstream.yml@main
++    uses: docker/docs/.github/workflows/validate-upstream.yml@919a9b9104a34a40b30d116529bcce589a544d1c  # pin for artifact v4 support: https://github.com/docker/docs/pull/19220
+     needs:
+       - docs-yaml
+     with:
+diff --git a/.github/workflows/e2e.yml b/.github/workflows/e2e.yml
+index 424a5b559..988900eb7 100644
+--- a/.github/workflows/e2e.yml
++++ b/.github/workflows/e2e.yml
+@@ -33,7 +33,7 @@ jobs:
+           version: latest
+       -
+         name: Build
+-        uses: docker/bake-action@v4
++        uses: docker/bake-action@v5
+         with:
+           targets: binaries
+           set: |
+@@ -46,7 +46,7 @@ jobs:
+           mv ${{ env.DESTDIR }}/build/buildx ${{ env.DESTDIR }}/build/docker-buildx
+       -
+         name: Upload artifacts
+-        uses: actions/upload-artifact@v3
++        uses: actions/upload-artifact@v4
+         with:
+           name: binary
+           path: ${{ env.DESTDIR }}/build
+@@ -103,7 +103,7 @@ jobs:
+         if: matrix.driver == 'docker' || matrix.driver == 'docker-container'
+       -
+         name: Install buildx
+-        uses: actions/download-artifact@v3
++        uses: actions/download-artifact@v4
+         with:
+           name: binary
+           path: /home/runner/.docker/cli-plugins
+diff --git a/.golangci.yml b/.golangci.yml
+index f4d908f98..3fd2c3c06 100644
+--- a/.golangci.yml
++++ b/.golangci.yml
+@@ -1,69 +1,99 @@
++version: "2"
+ run:
+-  timeout: 10m
+-  skip-files:
+-    - ".*\\.pb\\.go$"
+-
+   modules-download-mode: vendor
+-
+-  build-tags:
+-
+ linters:
++  default: none
+   enable:
+-    - gofmt
+-    - govet
+     - depguard
+-    - goimports
++    - forbidigo
++    - gosec
++    - govet
+     - ineffassign
+     - misspell
+-    - unused
++    - nolintlint
+     - revive
+     - staticcheck
+-    - typecheck
+-    - nolintlint
+-    - gosec
+-    - forbidigo
+-  disable-all: true
+-
+-linters-settings:
+-  depguard:
++    - unused
++  settings:
++    depguard:
++      rules:
++        main:
++          deny:
++            - pkg: io/ioutil
++              desc: The io/ioutil package has been deprecated.
++    forbidigo:
++      forbid:
++        - pattern: ^fmt\.Errorf(# use errors\.Errorf instead)?$
++    gosec:
++      excludes:
++        - G101
++        - G115
++        - G117
++        - G118
++        - G204
++        - G402
++        - G703
++      config:
++        G306: "0644"
++    staticcheck:
++      checks:
++        - all
++        - -ST1000
++        - -ST1003
++        - -ST1016
++        - -ST1020
++        - -ST1021
++        - -ST1022
++        - -QF1001
++        - -QF1003
++        - -QF1008
++        - -QF1012
++        - -S1012
++        - -S1023
++        - -S1030
++        - -S1031
++  exclusions:
++    generated: lax
++    presets:
++      - comments
++      - common-false-positives
++      - legacy
++      - std-error-handling
+     rules:
+-      main:
+-        deny:
+-          # The io/ioutil package has been deprecated.
+-          # https://go.dev/doc/go1.16#ioutil
+-          - pkg: "io/ioutil"
+-            desc: The io/ioutil package has been deprecated.
+-  forbidigo:
+-    forbid:
+-      - '^fmt\.Errorf(# use errors\.Errorf instead)?$'
+-  gosec:
+-    excludes:
+-      - G204  # Audit use of command execution
+-      - G402  # TLS MinVersion too low
+-    config:
+-      G306: "0644"
+-
++      - linters:
++          - revive
++        text: stutters
++      - linters:
++          - revive
++        text: empty-block
++      - linters:
++          - revive
++        text: superfluous-else
++      - linters:
++          - revive
++        text: unused-parameter
++      - linters:
++          - revive
++        text: redefines-builtin-id
++      - linters:
++          - revive
++        text: if-return
++    paths:
++      - .*\.pb\.go$
++      - third_party$
++      - builtin$
++      - examples$
+ issues:
+-  exclude-rules:
+-    - linters:
+-        - revive
+-      text: "stutters"
+-    - linters:
+-        - revive
+-      text: "empty-block"
+-    - linters:
+-        - revive
+-      text: "superfluous-else"
+-    - linters:
+-        - revive
+-      text: "unused-parameter"
+-    - linters:
+-        - revive
+-      text: "redefines-builtin-id"
+-    - linters:
+-        - revive
+-      text: "if-return"
+-
+-# show all
+-max-issues-per-linter: 0
+-max-same-issues: 0
++  max-issues-per-linter: 0
++  max-same-issues: 0
++formatters:
++  enable:
++    - gofmt
++    - goimports
++  exclusions:
++    generated: lax
++    paths:
++      - .*\.pb\.go$
++      - third_party$
++      - builtin$
++      - examples$

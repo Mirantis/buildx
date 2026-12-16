@@ -1,0 +1,15 @@
+# This series applies on Git commit 30feaa1a915b869ebc2eea6328624b49facd4bfb
+01-vendor-cve-bumps-2023.patch
+02-go-vet-fixes-go1.26.patch
+03-vendor-cve-bumps-apr26.patch
+04-vendor-x-and-runc.patch
+05-buildkit-mirantis-fork.patch
+06-vendor-x-and-grpc-1.80.patch
+07-staticcheck-grpc-dial.patch
+08-buildkit-fork-m2.patch
+09-buildkit-fork-m3.patch
+10-containerd-platforms.patch
+11-vendor-warlock-bumps.patch
+12-vendor-bumps-25-0-21.patch
+13-ci-workflows-and-lint.patch
+14-build-images-go-and-xx.patch

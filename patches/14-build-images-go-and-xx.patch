@@ -1,0 +1,94 @@
+build: Dockerfile and hack/dockerfiles updates
+
+From: Sopho Merkviladze <smerkviladze@mirantis.com>
+
+The cumulative state of Dockerfile and hack/dockerfiles/ at v0.12.2-m.4,
+relative to upstream v0.12.1: the Go toolchain pin moved to 1.26.2 and
+then 1.26.4, and tonistiigi/xx moved to 1.6.1 to fix xx-verify on
+windows/arm64.
+
+Carried from:
+  b737c3123  Bump to go1.26.2  (Cory Snider, 2026-04-29)  -- Dockerfile and hack/dockerfiles/ only
+  1854dbfc5  Bump to go1.26.4  (Sopho Merkviladze, 2026-07-01)  -- Dockerfile and hack/dockerfiles/ only
+  2c0d9e42e  Dockerfile: bump xx to 1.6.1 (fix windows/arm64 xx-verify)  (Sopho Merkviladze, 2026-07-07)
+
+Separated for the same reason as the ci patch before it: MCR 25.0 does
+not build buildx from these Dockerfiles. They are upstream's own build
+and release images, and ee-packaging drives "go build" directly.
+---
+ Dockerfile                                  |    6 +++---
+ hack/dockerfiles/docs.Dockerfile            |    2 +-
+ hack/dockerfiles/generated-files.Dockerfile |    2 +-
+ hack/dockerfiles/lint.Dockerfile            |    4 ++--
+ hack/dockerfiles/vendor.Dockerfile          |    2 +-
+ 5 files changed, 8 insertions(+), 8 deletions(-)
+
+diff --git a/Dockerfile b/Dockerfile
+index aaa2cbe93..db6d892c7 100644
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -1,10 +1,10 @@
+ # syntax=docker/dockerfile:1
+ 
+-ARG GO_VERSION=1.21.3
+-ARG XX_VERSION=1.2.1
++ARG GO_VERSION=1.26.4
++ARG XX_VERSION=1.6.1
+ 
+ ARG DOCKER_VERSION=24.0.6
+-ARG GOTESTSUM_VERSION=v1.9.0
++ARG GOTESTSUM_VERSION=v1.13.0
+ ARG REGISTRY_VERSION=2.8.0
+ ARG BUILDKIT_VERSION=v0.11.6
+ 
+diff --git a/hack/dockerfiles/docs.Dockerfile b/hack/dockerfiles/docs.Dockerfile
+index 92011697e..80e8a8ad6 100644
+--- a/hack/dockerfiles/docs.Dockerfile
++++ b/hack/dockerfiles/docs.Dockerfile
+@@ -1,6 +1,6 @@
+ # syntax=docker/dockerfile:1
+ 
+-ARG GO_VERSION=1.21.3
++ARG GO_VERSION=1.26.4
+ ARG FORMATS=md,yaml
+ 
+ FROM golang:${GO_VERSION}-alpine AS docsgen
+diff --git a/hack/dockerfiles/generated-files.Dockerfile b/hack/dockerfiles/generated-files.Dockerfile
+index 2fe82fbc5..1f71d5ed6 100644
+--- a/hack/dockerfiles/generated-files.Dockerfile
++++ b/hack/dockerfiles/generated-files.Dockerfile
+@@ -5,7 +5,7 @@
+ # Copyright The Buildx Authors.
+ # Licensed under the Apache License, Version 2.0
+ 
+-ARG GO_VERSION="1.21.3"
++ARG GO_VERSION="1.26.4"
+ ARG PROTOC_VERSION="3.11.4"
+ 
+ # protoc is dynamically linked to glibc so can't use alpine base
+diff --git a/hack/dockerfiles/lint.Dockerfile b/hack/dockerfiles/lint.Dockerfile
+index 7e46879dd..545254d32 100644
+--- a/hack/dockerfiles/lint.Dockerfile
++++ b/hack/dockerfiles/lint.Dockerfile
+@@ -1,7 +1,7 @@
+ # syntax=docker/dockerfile:1
+ 
+-ARG GO_VERSION=1.21.3
+-ARG GOLANGCI_LINT_VERSION=1.54.2
++ARG GO_VERSION=1.26.4
++ARG GOLANGCI_LINT_VERSION=2.11.4
+ 
+ FROM golang:${GO_VERSION}-alpine
+ RUN apk add --no-cache git gcc musl-dev
+diff --git a/hack/dockerfiles/vendor.Dockerfile b/hack/dockerfiles/vendor.Dockerfile
+index b7d7359a6..36856971c 100644
+--- a/hack/dockerfiles/vendor.Dockerfile
++++ b/hack/dockerfiles/vendor.Dockerfile
+@@ -1,6 +1,6 @@
+ # syntax=docker/dockerfile:1
+ 
+-ARG GO_VERSION=1.21.3
++ARG GO_VERSION=1.26.4
+ ARG MODOUTDATED_VERSION=v0.8.0
+ 
+ FROM golang:${GO_VERSION}-alpine AS base
