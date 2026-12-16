@@ -1,6 +1,7 @@
 Bump Mirantis/buildkit to v0.13.0-beta1-m.2
 
 From: Sopho Merkviladze <smerkviladze@mirantis.com>
+Date: 2026-07-09 18:02:52 +0200
 
 Picks up the backport of moby/buildkit 9863dd307 (detect: sever
 semconv relationship to otel sdk).

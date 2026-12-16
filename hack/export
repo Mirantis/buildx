@@ -4,15 +4,25 @@
 . hack-config.sh
 : "${submodule_path:?}"
 
+# Records each patch's Date:, so the series applies to the same commits on
+# every run. Checked before the move below, which stg would otherwise leave
+# with no patches/ at all.
+template=mcr-ci-lib/packaging/stgit-export-template
+if [[ ! -f "${template}" ]]
+then
+	echo "fatal: ${template} is missing; run 'git submodule update --init mcr-ci-lib'" >&2
+	exit 1
+fi
+
 for dir in patches patches.unapplied
 do
 	[[ -d "${dir}" ]] && mv "${dir}" "${dir}.bak.$(date "+%Y%m%d%H%M%S")"
 done
 
-stg -C "${submodule_path}" export --numbered --patch --dir=../patches
+stg -C "${submodule_path}" export --numbered --patch --template="../${template}" --dir=../patches
 
 IFS=$'\n' unapplied=($(stg -C "${submodule_path}" series --unapplied --no-prefix))
 if (( ${#unapplied[@]} != 0 ))
 then
-	stg -C "${submodule_path}" export --numbered --patch --dir=../patches.unapplied "${unapplied[@]}"
+	stg -C "${submodule_path}" export --numbered --patch --template="../${template}" --dir=../patches.unapplied "${unapplied[@]}"
 fi

@@ -1,6 +1,7 @@
 vendor: bump golang.org/x/net, x/crypto, grpc and klauspost/compress
 
 From: Drew Erny <derny@mirantis.com>
+Date: 2026-12-02 10:30:52 -0600
 
 Resolves the reachable buildx findings of the MCR 25.0.21-rc1 scan:
 

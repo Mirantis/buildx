@@ -1,6 +1,7 @@
 build: Dockerfile and hack/dockerfiles updates
 
 From: Sopho Merkviladze <smerkviladze@mirantis.com>
+Date: 2026-07-07 17:17:34 +0200
 
 The cumulative state of Dockerfile and hack/dockerfiles/ at v0.12.2-m.4,
 relative to upstream v0.12.1: the Go toolchain pin moved to 1.26.2 and

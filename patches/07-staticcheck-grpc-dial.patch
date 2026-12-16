@@ -1,6 +1,7 @@
 Suppress staticcheck warnings for deprecated grpc dial APIs
 
 From: Sopho Merkviladze <smerkviladze@mirantis.com>
+Date: 2026-07-08 15:02:11 +0200
 
 Carried from:
   09fee1129  Suppress staticcheck warnings for deprecated grpc dial APIs  (Sopho Merkviladze, 2026-07-08)

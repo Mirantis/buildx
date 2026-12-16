@@ -1,6 +1,7 @@
 Fix go vet failures from the go1.26 bump
 
 From: Cory Snider <csnider@mirantis.com>
+Date: 2026-04-29 16:49:33 -0400
 
 Drop a //nolint:gosec directive that no longer suppresses anything, and
 use errors.Wrap instead of errors.Wrapf where the argument is a message

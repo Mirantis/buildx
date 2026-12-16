@@ -1,6 +1,7 @@
 vendor: bump golang.org/x and grpc to v1.80.0
 
 From: Sopho Merkviladze <smerkviladze@mirantis.com>
+Date: 2026-07-08 14:34:37 +0200
 
 Fourth round of vendor bumps, from Mirantis/buildx PR #10
 (smerkviladze/mcr25-cve-fixes). go.mod, go.sum and vendor/ only.

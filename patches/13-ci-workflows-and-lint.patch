@@ -1,6 +1,7 @@
 ci: GitHub workflows and golangci-lint config
 
 From: Sopho Merkviladze <smerkviladze@mirantis.com>
+Date: 2026-06-04 20:38:24 +0400
 
 The cumulative state of .github/ and .golangci.yml at v0.12.2-m.4,
 relative to upstream v0.12.1: a test-unit job matrix for

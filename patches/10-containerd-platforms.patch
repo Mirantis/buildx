@@ -1,6 +1,7 @@
 Migrate to github.com/containerd/platforms
 
 From: Cory Snider <csnider@mirantis.com>
+Date: 2026-07-10 14:05:36 -0400
 
 ...so the linter will stop complaining about the use of deprecated
 github.com/containerd/containerd/platforms symbols.

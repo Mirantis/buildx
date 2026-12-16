@@ -1,6 +1,7 @@
 vendor: replace buildkit with Mirantis fork v0.13.0-beta1-m.1
 
 From: Sopho Merkviladze <smerkviladze@mirantis.com>
+Date: 2026-07-07 13:45:52 +0200
 
 Point github.com/moby/buildkit at the Mirantis/buildkit fork tag
 v0.13.0-beta1-m.1, which backports the path-traversal and git option
